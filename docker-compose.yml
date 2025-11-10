@@ -1,0 +1,133 @@
+version: "3.9"
+
+services:
+  # ============================================
+  # PostgreSQL Database
+  # ============================================
+  postgres:
+    image: postgres:15
+    container_name: kts_postgres
+    environment:
+      POSTGRES_USER: kali_api_user
+      POSTGRES_PASSWORD: secure_password
+      POSTGRES_DB: kali_tools_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - kts-network
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kali_api_user -d kali_tools_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # pgAdmin
+  # ============================================
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: kts_pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: admin_password
+    ports:
+      - "5050:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - kts-network
+
+  # ============================================
+  # FastAPI Backend
+  # ============================================
+  fastapi:
+    build:
+      context: ./kali_tools_server
+      dockerfile: Dockerfile
+    container_name: kts_fastapi
+    env_file:
+      - ./kali_tools_server/.env
+    ports:
+      - "5000:5000"
+    networks:
+      - kts-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ============================================
+  # Next.js Dashboard
+  # ============================================
+  dashboard:
+    build:
+      context: ./kali-tools-dashboard
+      dockerfile: Dockerfile
+    container_name: kts_dashboard
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://fastapi:5000
+    ports:
+      - "3000:3000"
+    networks:
+      - kts-network
+    depends_on:
+      - fastapi
+
+  # ============================================
+  # Nginx Proxy Manager
+  # ============================================
+  npm:
+    image: jc21/nginx-proxy-manager:latest
+    container_name: kts_nginx_proxy_manager
+    restart: always
+    ports:
+      - "81:81"       # Admin GUI
+      - "80:80"       # HTTP
+      - "4443:4443"   # HTTPS
+    environment:
+      DB_MYSQL_HOST: npm_db
+      DB_MYSQL_PORT: 3306
+      DB_MYSQL_USER: npm_user
+      DB_MYSQL_PASSWORD: npm_password
+      DB_MYSQL_NAME: npm
+    depends_on:
+      - npm_db
+    networks:
+      - kts-network
+    volumes:
+      - npm_data:/data
+      - npm_letsencrypt:/etc/letsencrypt
+
+  # ============================================
+  # MySQL Database for Nginx Proxy Manager
+  # ============================================
+  npm_db:
+    image: mariadb:10.5
+    container_name: kts_npm_db
+    environment:
+      MYSQL_ROOT_PASSWORD: root_password
+      MYSQL_DATABASE: npm
+      MYSQL_USER: npm_user
+      MYSQL_PASSWORD: npm_password
+    volumes:
+      - npm_db_data:/var/lib/mysql
+    networks:
+      - kts-network
+
+# ============================================
+# NETWORKS & VOLUMES
+# ============================================
+networks:
+  kts-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  pgadmin_data:
+  npm_data:
+  npm_letsencrypt:
+  npm_db_data:
